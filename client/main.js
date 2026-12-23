@@ -121,7 +121,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 function serverURL() {
   let s = cfg.server || location.host;
   if (/^wss?:\/\//.test(s)) return s;
-  const secure = /^https:/.test(s) || (!cfg.server && location.protocol === 'https:');
+  // https 网页（比如 GitHub Pages）只允许加密连接，本机地址除外
+  const local = /^(https?:\/\/)?(localhost|127\.0\.0\.1)(:|\/|$)/.test(s);
+  const secure = /^https:/.test(s) || (location.protocol === 'https:' && !local);
   s = s.replace(/^https?:\/\//, '').replace(/\/+$/, '');
   return `${secure ? 'wss' : 'ws'}://${s}/ws`;
 }
