@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>咻咻大作战</title>
+<meta name="claude:search" content="A bright 2.5D pixel-art arena battle game in Chinese. Pick a cute animal, slash arrows out of the air with a machete, shoot and recover arrows, hide in tall grass and grab silly power-ups. Play against computer bots in dojo, knockout, bomb-defusal and practice modes on five themed maps.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#8fdcff">
+<link rel="stylesheet" href="client/style.css">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="over"></canvas>
+
+<div id="hud" hidden>
+  <div id="vig"></div>
+  <div id="top"></div>
+  <div id="feed"></div>
+  <div id="tasks" hidden></div>
+  <div id="say"></div>
+  <div id="note"></div>
+  <div id="fx"></div>
+  <div id="me">
+    <div id="hearts"></div>
+    <div id="quiver"></div>
+  </div>
+  <div id="slots"></div>
+  <button id="btn-pause" class="mini" aria-label="暂停">Ⅱ</button>
+  <div id="touch" hidden>
+    <div id="stick-zone"><div id="stick"><i></i></div></div>
+    <button data-act="slash" class="t-slash" aria-label="砍刀"></button>
+    <button data-act="shoot" class="t-shoot" aria-label="射击"></button>
+    <button data-act="jump" class="t-jump" aria-label="跳跃"></button>
+    <button data-act="use" class="t-use" aria-label="道具一"></button>
+    <button data-act="use2" class="t-use2" aria-label="道具二"></button>
+    <button data-act="wep" class="t-wep" aria-label="换武器"></button>
+  </div>
+</div>
+
+<main id="ui"></main>
+<div id="toast" role="status"></div>
+<noscript>这个游戏需要打开 JavaScript 才能玩。</noscript>
+<script type="module" src="client/main.js"></script>
+</body>
+</html>
