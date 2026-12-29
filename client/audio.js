@@ -17,6 +17,8 @@ export function unlock() {
     setInterval(schedule, 90);
   } catch { ac = null; }
 }
+/** 切到后台时停声，回来接着放 */
+export function hush(on) { if (ac) (on ? ac.suspend() : ac.resume()).catch(() => {}); }
 export function setVol(k, v) { vol[k] = v; if (ac) (k === 'sfx' ? sfx : mus).gain.value = k === 'sfx' ? v : v * 0.5; }
 
 function tone(f0, f1, dur, { type = 'square', v = 0.2, at = 0, out = sfx, a = 0.004 } = {}) {

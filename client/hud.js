@@ -1,6 +1,7 @@
 import { MAX_HP, BOW, MODES } from '../shared/constants.js';
 import { esc, icon, face } from './menus.js';
 import { iconURL } from './view/icons.js';
+import { view } from './fit.js';
 
 const $ = (s) => document.querySelector(s);
 const mmss = (t) => { t = Math.max(0, Math.ceil(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
@@ -53,7 +54,7 @@ export class Hud {
     this.set('#top', t);
     const now = performance.now();
     this.feed = this.feed.filter((f) => now - f.t < 5000);
-    this.set('#feed', this.feed.map((f) => f.h).join(''));
+    this.set('#feed', this.feed.slice(touch ? (view.tall && view.short ? -2 : -3) : -5).map((f) => f.h).join(''));
 
     if (!m || !me) { this.set('#hearts', ''); this.set('#quiver', ''); this.set('#slots', ''); this.set('#fx', ''); return; }
     const hp = me.on ? me.hp : 0;
@@ -91,7 +92,7 @@ export class Hud {
       this.tasks = true; $('#tasks').hidden = false;
       let first = true;
       // 手机屏幕小，只留眼前这两件事
-      const left = TASKS.filter(([k]) => !this.done.has(k)), list = touch ? left.slice(0, 2) : TASKS;
+      const left = TASKS.filter(([k]) => !this.done.has(k)), list = touch ? left.slice(0, view.tall ? 1 : 2) : TASKS;
       this.set('#tasks', (touch ? `<div class="n">小任务 ${this.done.size}/${TASKS.length}</div>` : '') + list.map(([k, s]) => { const ok = this.done.has(k), n = !ok && first; if (n) first = false; return `<div class="${ok ? 'ok' : n ? 'now' : ''}">${ok ? '√' : '·'} ${(touch && TOUCH_TASKS[k]) || s}</div>`; }).join('') + (this.done.size === TASKS.length ? '<div class="now">全部学会了！去道场试试吧</div>' : ''));
     } else this.tasks = false;
   }

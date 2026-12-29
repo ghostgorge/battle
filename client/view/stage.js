@@ -114,8 +114,9 @@ export class Stage {
 
     if (look) {
       // 镜头略微看向准星方向，并在地图边缘收住
-      const hx = Math.max(0, W.w / 2 + 2.5 - this.px.viewW / 2), hz = Math.max(0, W.h / 2 + 2.2 - this.px.viewH / 2 / this.px.sin);
-      const tx = W.w / 2 + Math.max(-hx, Math.min(hx, look.x - W.w / 2)), tz = W.h / 2 + Math.max(-hz, Math.min(hz, look.z - W.h / 2));
+      const hx = Math.max(0, W.w / 2 + 2.5 - this.px.viewW / 2), [vh, dz] = this.px.frameZ(), hz = Math.max(0, W.h / 2 + 2.2 - vh / 2);
+      const hr = Math.max(hx, this.px.pad.r ? W.w / 2 + 0.5 - this.px.viewW / 2 + this.px.pad.r / (this.px.ppu * this.px.s * this.px.css) : 0);
+      const tx = W.w / 2 + Math.max(-hx, Math.min(hr, look.x - W.w / 2)), tz = W.h / 2 + Math.max(-hz, Math.min(hz, look.z - W.h / 2)) + dz;
       const k = 1 - Math.exp(-dt * (look.speed || 9));
       this.focus.x += (tx - this.focus.x) * k; this.focus.z += (tz - this.focus.z) * k; this.focus.y += ((look.y || 0) * 0.35 - this.focus.y) * k * 0.6;
     }

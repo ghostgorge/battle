@@ -1,4 +1,5 @@
 import { angDiff } from '../shared/constants.js';
+import { view } from './fit.js';
 
 const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'jump', KeyJ: 'slash', KeyK: 'shoot', KeyE: 'use', KeyL: 'use', KeyQ: 'use2', KeyO: 'use2' };
 
@@ -6,9 +7,11 @@ const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA:
 export class Input {
   constructor(canvas) {
     this.k = {}; this.m = { x: innerWidth / 2, y: innerHeight / 3, l: false, r: false, t: -9 };
-    this.wep = 0; this.device = 'mouse'; this.face = 0; this.on = false;
+    this.wep = 0; this.device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'; this.face = 0; this.on = false;
     this.touch = { mx: 0, mz: 0, slash: false, shoot: false, jump: false, use: false, use2: false, aim: null };
     this.handlers = {};
+    /** 每个键至少生效几个模拟步：点得再快、手机再卡，这一下也不会漏掉 */
+    this.tap = {}; this.aimLeft = 0;
     addEventListener('keydown', (e) => {
       if (e.target.closest?.('input,textarea,select')) return;
       if (this.on && (KEYS[e.code] || e.code === 'Tab')) e.preventDefault();
@@ -22,6 +25,8 @@ export class Input {
     });
     addEventListener('keyup', (e) => { const a = KEYS[e.code]; if (a) this.k[a] = false; this.handlers.keyup?.(e); });
     addEventListener('blur', () => this.clear());
+    // 带触摸屏的电脑：手指一碰就换成触屏按键
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.device = 'touch'; }, { capture: true });
     addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; this.m.x = e.clientX; this.m.y = e.clientY; if (Math.abs(e.movementX) + Math.abs(e.movementY) > 1 && this.device !== 'touch') this.device = 'mouse'; });
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse') return;
@@ -35,7 +40,7 @@ export class Input {
     canvas.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > 4 && performance.now() - (this.wt || 0) > 180) { this.wt = performance.now(); this.toggle(); } }, { passive: true });
   }
   toggle() { this.wep = this.wep ? 0 : 1; }
-  clear() { this.k = {}; this.m.l = this.m.r = false; Object.assign(this.touch, { mx: 0, mz: 0, slash: false, shoot: false, jump: false, use: false, use2: false, aim: null }); }
+  clear() { this.k = {}; this.tap = {}; this.aimLeft = 0; this.m.l = this.m.r = false; Object.assign(this.touch, { mx: 0, mz: 0, slash: false, shoot: false, jump: false, use: false, use2: false, aim: null }); }
 
   /** 附近看得见的敌人里，最符合当前朝向的一个（键盘、触屏、手柄的辅助瞄准） */
   assist(ctx, dir, cone, range) {
@@ -69,7 +74,11 @@ export class Input {
     }
     if (this.device === 'touch') {
       if (t.mx || t.mz) { mx = t.mx; mz = t.mz; }
-      slash ||= t.slash; shoot ||= t.shoot; jump ||= t.jump; use ||= t.use; use2 ||= t.use2;
+      const on = (a) => t[a] || (this.tap[a] > 0 && this.tap[a]-- > 0);
+      const [s, h, j, u, v] = ['slash', 'shoot', 'jump', 'use', 'use2'].map(on);
+      slash ||= s; shoot ||= h; jump ||= j; use ||= u; use2 ||= v;
+      // 松手后瞄准方向再留几步，让箭朝着刚才的方向飞出去
+      if (h || u || v) this.aimLeft = 4; else if (this.aimLeft > 0 && --this.aimLeft === 0) t.aim = null;
       if (t.aim !== null) yaw = t.aim;
     }
     const l = Math.hypot(mx, mz);
@@ -96,7 +105,7 @@ export class Input {
     const t = this.touch, stick = root.querySelector('#stick'), knob = stick.firstElementChild, zone = root.querySelector('#stick-zone');
     let id = null, ox = 0, oy = 0;
     const move = (e) => {
-      let dx = e.clientX - ox, dy = e.clientY - oy; const d = Math.hypot(dx, dy), R = 52;
+      let dx = e.clientX - ox, dy = e.clientY - oy; const d = Math.hypot(dx, dy), R = 52 * view.k;
       if (d > R) { dx *= R / d; dy *= R / d; }
       knob.style.transform = `translate(${dx}px,${dy}px)`;
       const f = d < 9 ? 0 : 1;
@@ -104,7 +113,7 @@ export class Input {
     };
     zone.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; this.device = 'touch'; id = e.pointerId; zone.setPointerCapture(id); ox = e.clientX; oy = e.clientY; stick.style.left = ox + 'px'; stick.style.top = oy + 'px'; stick.classList.add('on'); move(e); e.preventDefault(); });
     zone.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
-    const end = (e) => { if (e.pointerId !== id) return; id = null; t.mx = t.mz = 0; stick.classList.remove('on'); knob.style.transform = ''; };
+    const end = (e) => { if (e.pointerId !== id) return; id = null; t.mx = t.mz = 0; stick.classList.remove('on'); knob.style.transform = stick.style.left = stick.style.top = ''; };
     zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
     for (const b of root.querySelectorAll('[data-act]')) {
       const a = b.dataset.act; let bx = 0, by = 0, pid = null;
@@ -112,11 +121,11 @@ export class Input {
         this.device = e.pointerType === 'mouse' ? this.device : 'touch';
         if (e.pointerType === 'mouse') return;
         pid = e.pointerId; b.setPointerCapture(pid); bx = e.clientX; by = e.clientY; b.classList.add('on');
-        if (a === 'wep') this.toggle(); else t[a] = true;
+        if (a === 'wep') this.toggle(); else { t[a] = true; this.tap[a] = 5; }
         e.preventDefault();
       });
       b.addEventListener('pointermove', (e) => { if (e.pointerId !== pid || !['shoot', 'use', 'use2'].includes(a)) return; const dx = e.clientX - bx, dy = e.clientY - by; if (Math.hypot(dx, dy) > 16) t.aim = Math.atan2(dy, dx); });
-      const up = (e) => { if (e.pointerId !== pid) return; pid = null; b.classList.remove('on'); if (a !== 'wep') t[a] = false; setTimeout(() => { if (!t.shoot) t.aim = null; }, 60); };
+      const up = (e) => { if (e.pointerId !== pid) return; pid = null; b.classList.remove('on');  if (a !== 'wep') t[a] = false; };
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
     }
   }

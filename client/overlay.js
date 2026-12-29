@@ -1,5 +1,6 @@
 import { BOW, CROWN, MAX_HP } from '../shared/constants.js';
 import { iconCanvas } from './view/icons.js';
+import { safe } from './fit.js';
 
 /** 画在 3D 画面上层的文字和提示：名字、血量、飘字、准星、屏幕边缘的指引 */
 export class Overlay {
@@ -11,7 +12,7 @@ export class Overlay {
   resize() {
     this.d = Math.min(devicePixelRatio || 1, 2);
     this.c.width = innerWidth * this.d; this.c.height = innerHeight * this.d;
-    this.u = Math.max(1, Math.round((Math.min(innerHeight, innerWidth) / 520) * this.d)); // 像素字的整数倍数
+    this.u = Math.max(1, Math.round(this.d), Math.round((Math.min(innerHeight, innerWidth) / 480) * this.d)); // 像素字的整数倍数，小屏也不小于 12px
     this.cache.clear();
   }
   text(s, color, k = 1) {
@@ -68,9 +69,10 @@ export class Overlay {
     if (me && me.on && !me.dn && aim) this.aim(S, me, input, world, P, aim);
 
     const edge = (wx, wy, wz, icon, color, label) => {
-      const p = P(wx, wy, wz), m = 34 * u;
-      if (p.x > m * 0.4 && p.x < W - m * 0.4 && p.y > m * 0.4 && p.y < H - m * 0.4) return false;
-      const cx = W / 2, cy = H / 2, a = Math.atan2(p.y - cy, p.x - cx), k = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
+      // 指引箭头贴着能用区域的边，不画到状态栏、按键下面
+      const p = P(wx, wy, wz), m = Math.min(34 * u, W * 0.09), T = Math.max(safe.t, px.pad.e) * d, L = safe.l * d, w = W - L - safe.r * d, h = H - T - Math.max(safe.b, px.pad.b) * d;
+      if (p.x > L + m * 0.4 && p.x < L + w - m * 0.4 && p.y > safe.t * d + m * 0.4 && p.y < H - safe.b * d - m * 0.4) return false;
+      const cx = L + w / 2, cy = T + h / 2, a = Math.atan2(p.y - cy, p.x - cx), k = Math.min((w / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (h / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
       const ex = cx + Math.cos(a) * k, ey = cy + Math.sin(a) * k, s = 11 * u;
       x.save(); x.translate(ex, ey); x.rotate(a);
       x.fillStyle = '#33284d'; x.beginPath(); x.moveTo(s * 1.75, 0); x.lineTo(s * 0.7, -s * 0.9); x.lineTo(s * 0.7, s * 0.9); x.fill();

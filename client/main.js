@@ -6,22 +6,26 @@ import { Stage } from './view/stage.js';
 import { Overlay } from './overlay.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
-import { LocalSession, NetSession, Net, pick } from './session.js';
+import { LocalSession, pick } from './session.js';
+import { fit, onFit, connect, safe, view } from './fit.js';
 import { portraits } from './view/portraits.js';
 import * as menus from './menus.js';
 import * as audio from './audio.js';
 
 const $ = (s) => document.querySelector(s);
-const ui = $('#ui'), hudEl = $('#hud'), touchEl = $('#touch');
+const ui = $('#ui'), hudEl = $('#hud'), touchEl = $('#touch'), tasksEl = $('#tasks');
 
 // ───────────── 设置（存在本机） ─────────────
 const KEY = 'xiuxiu-battle';
 const save = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-const cfg = { name: '', char: pick(CHARS).id, mode: 'dojo', map: 'meadow', teams: true, size: 2, diff: 'easy', fill: true, sfx: 0.8, music: 0.4, quality: 1, server: '', ...save };
+const cfg = { name: '', char: pick(CHARS).id, mode: 'dojo', map: 'meadow', teams: true, size: 2, diff: 'easy', sfx: 0.8, music: 0.4, quality: 1, ...save };
 if (!MODES[cfg.mode] || cfg.mode === 'practice') cfg.mode = 'dojo';
 if (!MAPS[cfg.map]) cfg.map = 'meadow';
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* 隐私模式下存不了也没关系 */ } };
 audio.setVol('sfx', cfg.sfx); audio.setVol('music', cfg.music);
+
+fit();
+connect();
 
 let px;
 try { px = new PixelRenderer($('#gl')); } catch (e) {
@@ -33,9 +37,8 @@ const stage = new Stage(px), overlay = new Overlay($('#over'), px), input = new 
 input.bindTouch(touchEl);
 menus.setFaces(portraits(px.r));
 
-let session = null, playing = false, screen = 'home', net = null, room = null, netMsg = '', rosterSeen = -1, S = null, cam = { x: 16, z: 11 }, overShown = false, spectate = null;
+let session = null, playing = false, screen = 'home', rosterSeen = -1, S = null, cam = { x: 16, z: 11 }, overShown = false, spectate = null;
 const isTouch = () => input.device === 'touch' || (matchMedia('(pointer: coarse)').matches && input.device !== 'pad');
-const toast = (t) => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2400); };
 const myName = () => cfg.name.trim().slice(0, 8) || CHARS.find((c) => c.id === cfg.char).name;
 
 // ───────────── 对局的开始与结束 ─────────────
@@ -49,13 +52,13 @@ function begin(s, live) {
   hudEl.hidden = !live;
   document.body.style.cursor = live ? 'none' : '';
   audio.music(live ? MAPS[s.cfg.map].theme : 'menu'); audio.tempo(1);
+  frameHud();
   if (live) show(null);
 }
 /** 菜单背后一直有电脑在对打，当作活的封面 */
 const attract = () => begin(new LocalSession({ map: pick(MAP_IDS), mode: 'dojo', teams: true, size: 3, diff: 'normal', watch: true, time: 600 }), false);
 const play = (over = {}) => begin(new LocalSession({ ...cfg, ...over, me: { name: myName(), char: cfg.char } }), true);
 function quit() {
-  if (net) { net.close(); net = null; room = null; }
   playing = false; session = null;
   attract(); show('home');
 }
@@ -64,10 +67,11 @@ function quit() {
 function show(name) {
   screen = name;
   const keep = ui.querySelector('.scroll')?.scrollTop, top = ui.scrollTop;
-  ui.innerHTML = !name ? '' : name === 'home' ? menus.home(cfg) : name === 'setup' ? menus.setup(cfg) : name === 'online' ? menus.online(cfg, netMsg) : name === 'lobby' ? menus.lobby(room) : name === 'guide' ? menus.guide()
-    : name === 'settings' ? menus.settings(cfg) : name === 'pause' ? menus.settings(cfg, session.kind === 'net' ? 'net' : 'local') : name === 'result' ? menus.result(show.result, session.selfId, session.kind === 'net') : '';
+  ui.innerHTML = !name ? '' : name === 'home' ? menus.home(cfg) : name === 'setup' ? menus.setup(cfg) : name === 'guide' ? menus.guide(isTouch())
+    : name === 'settings' ? menus.settings(cfg) : name === 'pause' ? menus.settings(cfg, true) : name === 'result' ? menus.result(show.result, session.selfId) : '';
   if (keep) { const s = ui.querySelector('.scroll'); if (s) s.scrollTop = keep; }
   ui.scrollTop = top;
+  hudEl.hidden = !playing || !!name;
   document.body.style.cursor = playing && !name ? 'none' : '';
   input.on = playing && !name;
   if (name) input.clear();
@@ -80,21 +84,17 @@ ui.addEventListener('click', (e) => {
   if (d.char) { cfg.char = d.char; persist(); ui.querySelector('.who .big').innerHTML = menus.face(d.char); ui.querySelectorAll('[data-char]').forEach((q) => q.setAttribute('aria-pressed', q.dataset.char === d.char)); }
   else if (d.set) {
     const v = d.v === 'true' ? true : d.v === 'false' ? false : /^\d+$/.test(d.v) ? +d.v : d.v;
-    if (screen === 'lobby') { net?.send({ t: 'cfg', cfg: { [d.set]: v } }); return; }
     cfg[d.set] = v; persist();
     if (d.set === 'quality') { px.quality = v; px.resize(); }
     show(screen);
   } else if (d.go) go(d.go);
-  else if (d.net) online(d.net);
-  else if (d.side) net?.send({ t: 'side', side: +d.side });
 });
 ui.addEventListener('input', (e) => {
   const t = e.target;
-  if (t.id === 'name') cfg.name = t.value; else if (t.id === 'server') cfg.server = t.value.trim();
+  if (t.id === 'name') cfg.name = t.value;
   else if (t.id === 'v-sfx') { cfg.sfx = +t.value; audio.setVol('sfx', cfg.sfx); audio.play('arrow'); } else if (t.id === 'v-mus') { cfg.music = +t.value; audio.setVol('music', cfg.music); }
   persist();
 });
-ui.addEventListener('submit', (e) => { e.preventDefault(); const c = $('#code').value.trim(); if (c.length !== 4) return toast('房间号是 4 位'); online('join', c); });
 function go(n) {
   if (n === 'play') play();
   else if (n === 'practice') play({ mode: 'practice', map: 'meadow' });
@@ -102,61 +102,27 @@ function go(n) {
   else if (n === 'quit') quit();
   else if (n === 'home' && playing) quit();
   else if (n === 'setup' && playing) { quit(); show('setup'); }
-  else { netMsg = ''; show(n); }
+  else show(n);
 }
 function pause() {
   if (!playing || screen) return;
-  if (session.kind === 'local') session.paused = true;
+  session.paused = true;
   show('pause');
 }
 $('#btn-pause').addEventListener('click', pause);
 input.handlers.key = (e) => {
   audio.unlock();
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (screen === 'pause') go('resume'); else if (!screen) pause(); else if (['setup', 'online', 'guide', 'settings'].includes(screen)) show('home'); }
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (screen === 'pause') go('resume'); else if (!screen) pause(); else if (['setup', 'guide', 'settings'].includes(screen)) show('home'); }
 };
 addEventListener('pointerdown', () => audio.unlock(), { capture: true });
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-
-// ───────────── 联网 ─────────────
-function serverURL() {
-  let s = cfg.server || location.host;
-  if (/^wss?:\/\//.test(s)) return s;
-  // https 网页（比如 GitHub Pages）只允许加密连接，本机地址除外
-  const local = /^(https?:\/\/)?(localhost|127\.0\.0\.1)(:|\/|$)/.test(s);
-  const secure = /^https:/.test(s) || (location.protocol === 'https:' && !local);
-  s = s.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  return `${secure ? 'wss' : 'ws'}://${s}/ws`;
-}
-function online(what, code) {
-  if (what === 'leave') { net?.close(); net = null; room = null; netMsg = ''; if (playing) quit(); else show('online'); return; }
-  if (what === 'start') { net?.send({ t: 'start' }); return; }
-  const act = () => { net.send({ t: 'look', name: myName(), char: cfg.char }); net.send(what === 'join' ? { t: 'join', code } : what === 'create' ? { t: 'create', cfg: { mode: cfg.mode, map: cfg.map, teams: cfg.teams, size: cfg.size, diff: cfg.diff, fill: true } } : { t: 'quick' }); };
-  if (net?.ws.readyState === 1) return act();
-  net?.close();
-  const st = (t) => { netMsg = t; const e = $('#net-state'); if (e) e.textContent = t; };
-  st('正在连接…');
-  const fail = '连不上联网服务器。需要有人在电脑上运行 npm start，然后大家打开它显示的地址。';
-  try {
-    net = new Net(serverURL(), (t, m) => {
-      if (t === 'open') { net.was = true; act(); }
-      else if (t === 'close') {
-        net = null; room = null;
-        if (m.had) { toast('和服务器断开了'); if (playing) quit(); netMsg = '和服务器断开了'; show('online'); } else st(fail);
-      } else if (t === 'err') { st(m.m); toast(m.m); } else if (t === 'room') { room = m; if (!playing) show('lobby'); }
-      else if (t === 'begin') begin(new NetSession(net, m), true);
-      else if (t === 'roster') session?.onRoster?.(m.roster);
-      else if (t === 's') { if (session?.kind === 'net') session.onSnap(m.s, m.ev); }
-      else if (t === 'end') { playing = false; session = null; attract(); show('lobby'); }
-    });
-  } catch { net = null; st(fail); }
-}
+document.addEventListener('visibilitychange', () => { audio.hush(document.hidden); if (document.hidden) pause(); });
 
 // ───────────── 事件 → 声音和文字 ─────────────
 const MULTI = ['', '', '双杀！', '三杀！', '四杀！', '超神！'];
 const roster = () => session.roster();
 const who = (id) => roster().find((r) => r.id === id);
 function react(e) {
-  const me = session.selfId, live = playing, local = session.kind === 'local';
+  const me = session.selfId, live = playing;
   stage.handle(e, me);
   if (!live) return;
   const f = stage.focus, near = (x, z) => (x === undefined ? 1 : Math.max(0, 1 - Math.hypot(x - f.x, z - f.z) / 19)), at = (id) => { const p = S?.P.find((q) => q.id === id); return p && p.x !== undefined ? near(p.x, p.z) : 0.3; };
@@ -165,13 +131,13 @@ function react(e) {
     case 'swing': P(e.m ? 'mallet' : e.c === 2 ? 'spin' : 'swing', mine ? 1 : at(e.p) * 0.6); if (mine) hud.task('swing'); break;
     case 'shoot': P(e.k === 'arrow' ? 'shoot' : e.k, mine ? 1 : at(e.p) * 0.6, e.c); if (mine && e.k === 'arrow') hud.task('shoot'); break;
     case 'hit':
-      if (e.v === me) { P('hurt'); hud.hurt(); if (local) session.hitstop(0.06); } else P('hit', e.by === me ? 1 : near(e.x, e.z) * 0.6);
-      if (e.by === me && e.v !== me) { pop(e.d === 1 ? '-½' : e.d === 3 ? '-1½' : '-1', e.x, e.y, e.z, '#ff8f9f', 1); if (local) session.hitstop(e.how === 'sword' || e.how === 'mallet' ? 0.085 : 0.05); }
+      if (e.v === me) { P('hurt'); hud.hurt(); session.hitstop(0.06); } else P('hit', e.by === me ? 1 : near(e.x, e.z) * 0.6);
+      if (e.by === me && e.v !== me) { pop(e.d === 1 ? '-½' : e.d === 3 ? '-1½' : '-1', e.x, e.y, e.z, '#ff8f9f', 1); session.hitstop(e.how === 'sword' || e.how === 'mallet' ? 0.085 : 0.05); }
       break;
     case 'block': P('block', near(e.x, e.z)); pop('挡住了', e.x, e.y, e.z, '#dbe7f7'); break;
-    case 'clash': P('clash', near(e.x, e.z)); pop('叮！', e.x, e.y - 0.6, e.z, '#ffffff'); if (local && (e.a === me || e.b === me)) session.hitstop(0.07); break;
-    case 'cut': P('cut', mine ? 1 : near(e.x, e.z) * 0.6); if (mine) { pop('斩！', e.x, e.y - 0.5, e.z, '#8fe9ff'); hud.task('cut'); if (local) session.hitstop(0.04); } break;
-    case 'parry': P('parry', mine ? 1 : near(e.x, e.z) * 0.7); if (mine) { pop('完美弹反！', e.x, e.y - 0.4, e.z, '#ffd23f'); hud.task('cut'); if (local) session.hitstop(0.12); } break;
+    case 'clash': P('clash', near(e.x, e.z)); pop('叮！', e.x, e.y - 0.6, e.z, '#ffffff'); if (e.a === me || e.b === me) session.hitstop(0.07); break;
+    case 'cut': P('cut', mine ? 1 : near(e.x, e.z) * 0.6); if (mine) { pop('斩！', e.x, e.y - 0.5, e.z, '#8fe9ff'); hud.task('cut'); session.hitstop(0.04); } break;
+    case 'parry': P('parry', mine ? 1 : near(e.x, e.z) * 0.7); if (mine) { pop('完美弹反！', e.x, e.y - 0.4, e.z, '#ffd23f'); hud.task('cut'); session.hitstop(0.12); } break;
     case 'stick': P('stick', near(e.x, e.z) * 0.6); break;
     case 'pick': {
       const v = mine ? 1 : 0;
@@ -214,7 +180,7 @@ function react(e) {
       hud.kill(k?.name, v.name, e.how, e.k === me);
       if (e.k === me) {
         P('ko');
-        if (local) session.hitstop(0.13);
+        session.hitstop(0.13);
         if (e.multi > 1) hud.say(MULTI[Math.min(5, e.multi)], '', 1300, '#ffd23f');
         else if (e.first) hud.say('首杀！', '', 1200, '#ffd23f');
         else if (e.streak && e.streak % 3 === 0) hud.say(e.streak >= 6 ? '无人能挡！' : '势如破竹！', `连续击倒 ${e.streak} 个`, 1300, '#ffd23f');
@@ -236,7 +202,7 @@ function react(e) {
     case 'c4drop': break;
     case 'roundEnd': {
       const m = who(me), c = session.cfg, won = m && e.w === m.team, why = { boom: '炸弹爆炸了', defused: '炸弹拆掉了', time: '时间到', ko: '' }[e.why] || '';
-      if (local) { session.scale = 0.35; setTimeout(() => { if (session) session.scale = 1; }, 1100); }
+      { session.scale = 0.35; setTimeout(() => { if (session) session.scale = 1; }, 1100); }
       audio.tempo(1);
       const name = e.w === null ? '平局' : c.teams ? `${TEAM_NAMES[e.w]}赢下这局` : won ? '你赢下这局' : `${roster().find((r) => r.team === e.w)?.name || ''}赢下这局`;
       hud.say(name, why, 2600, won ? '#ffd23f' : '#ffffff'); P(won ? 'win' : e.w === null ? 'go' : 'lose');
@@ -299,18 +265,31 @@ function tick(now) {
   overlay.draw(S, dt, { self: session.selfId, roster: playing ? roster() : [], input, world: stage.world, aim: free, sites: playing ? stage.world.sites : null, time: now / 1000 });
   if (playing) {
     const tch = isTouch();
-    if (touchEl.hidden === tch) { touchEl.hidden = !tch; document.body.classList.toggle('touch', tch); }
+    if (touchEl.hidden === tch) { frameHud(tch); touchEl.hidden = !tch; document.body.classList.toggle('touch', tch); }
     hud.update(S, { self: session.selfId, roster: roster(), cfg: session.cfg, input, touch: tch });
+    if (session.cfg.mode === 'practice' && me) { // 走到任务框后面时，任务框变淡
+      const c = px.project(me.x, me.y + 0.5, me.z), r = tasksEl.getBoundingClientRect(), m = 24;
+      tasksEl.style.opacity = c.x > r.left - m && c.x < r.right + m && c.y > r.top - m && c.y < r.bottom + m ? 0.25 : 1;
+    }
   }
   // 连续掉帧就自动换到流畅画质
   slow = dt > 0.034 ? slow + 1 : Math.max(0, slow - 2);
   if (slow > 150 && px.quality && playing && !document.hidden) { px.quality = cfg.quality = 0; stage.sun.shadow.mapSize.set(1024, 1024); stage.sun.shadow.map?.dispose(); stage.sun.shadow.map = null; px.resize(); slow = -1e9; }
 }
-addEventListener('resize', () => { px.resize(); overlay.resize(); });
+/** 触屏时上下两头有比分和按键，主角要站在中间看得见的地方 */
+function frameHud(on = isTouch()) {
+  const t = playing && on;
+  px.pad.t = safe.t + (t ? (view.tall ? 104 : 44) * view.k : 0);
+  px.pad.e = safe.t + (t ? (view.tall ? 100 : 62) * view.k : 0);
+  px.pad.r = t && !view.tall ? safe.r + 104 * view.k : 0;
+  px.pad.b = safe.b + (t ? Math.min((view.tall ? (view.short ? 120 : 200) : 76) * view.k, view.H * 0.3) : 0);
+}
+onFit(() => { px.resize(); overlay.resize(); frameHud(); });
+frameHud(); overlay.resize();
 document.fonts?.load('12px "Fusion Pixel"', '咻').then(() => overlay.cache.clear()).catch(() => {});
 
 attract();
 show('home');
 requestAnimationFrame(tick);
 // 自动化测试用的只读窗口
-window.__game = { get S() { return S; }, get session() { return session; }, stage, px, input, cfg, play, begin, THREE };
+if (location.hash === '#test') window.__game = { show, get screen() { return screen; }, view, safe, get S() { return S; }, get session() { return session; }, stage, px, input, cfg, play, begin, THREE };

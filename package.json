@@ -1,15 +1,18 @@
 {
   "name": "battle",
   "version": "1.0.0",
-  "description": "咻咻大作战 — 2.5D 像素风联网对战小游戏",
+  "description": "咻咻大作战 — 2.5D 像素对战小游戏（B 站 Toy 版）",
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "node server/index.js",
+    "start": "esbuild --serve=127.0.0.1:3000 --servedir=.",
+    "build": "node tools/build-toy.mjs",
     "test": "node --test"
   },
-  "engines": { "node": ">=20" },
-  "dependencies": {
-    "ws": "^8.18.0"
+  "engines": {
+    "node": ">=20.11"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

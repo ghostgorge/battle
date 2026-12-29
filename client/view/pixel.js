@@ -22,6 +22,8 @@ export class PixelRenderer {
     this.up = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT));
     this.fwd = new THREE.Vector3(0, -Math.sin(TILT), -Math.cos(TILT));
     this.quality = 1;
+    /** 画面上下被按键、状态栏占掉的部分（CSS 像素），主角站在剩下区域的中间；e 是指引箭头要让开的顶部高度，r 是走到地图最右边时让给按键的宽度 */
+    this.pad = { t: 0, b: 0, e: 0, r: 0 };
     this.sin = Math.sin(TILT);
     this.target = new THREE.Vector3();
     this.off = new THREE.Vector2();
@@ -72,7 +74,8 @@ export class PixelRenderer {
     this.lw = Math.ceil(w / this.s) + 4;
     this.lh = Math.ceil(h / this.s) + 4;
     this.w = w; this.h = h;
-    this.ppu = Math.max(14, Math.round(Math.min(this.lh, this.lw * 0.75) / 13.2));
+    // 横屏按高度取景，竖屏按宽度取景：手机竖着拿也看得清角色
+    this.ppu = Math.max(12, Math.round(Math.min(this.lh / 13.2, this.lw / 11.6)));
     for (const t of [this.rt, this.rt2]) { t?.depthTexture?.dispose(); t?.dispose(); }
     const o = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false };
     this.rt = new THREE.WebGLRenderTarget(this.lw, this.lh, { ...o, type: THREE.HalfFloatType });
@@ -83,6 +86,8 @@ export class PixelRenderer {
     this.cam.updateProjectionMatrix();
     this.viewW = w / this.s / this.ppu; this.viewH = h / this.s / this.ppu;
   }
+  /** 上下留白换算成世界单位：[可见高度, 镜头要往下挪多少] */
+  frameZ() { const k = this.ppu * this.s * this.css * this.sin; return [(innerHeight - this.pad.t - this.pad.b) / k, (this.pad.b - this.pad.t) / 2 / k]; }
   /** 对准世界坐标 t；内部对齐到像素网格 */
   look(t, sx = 0, sy = 0) {
     this.target.copy(t);
